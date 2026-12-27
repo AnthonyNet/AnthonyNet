@@ -1,0 +1,49 @@
+name: Profile assets
+
+on:
+  schedule:
+    - cron: "17 4 * * *"
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [.github/workflows/profile-assets.yml]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Draw the contribution snake
+        uses: Platane/snk/svg-only@d8f6715049803e982ee5ff501b6b9b7d5deeb09b # v3.5.0
+        with:
+          github_user_name: ${{ github.repository_owner }}
+          outputs: |
+            dist/snake.svg?color_snake=#f7b60e&color_dots=#0f1d4a,#163a9e,#0e4ff7,#5c8bff,#e6eeff
+
+      - name: Add a dark panel and respect reduced motion
+        run: |
+          sed -i 's|</style>|@media (prefers-reduced-motion:reduce){*{animation:none!important}}</style><rect x="-16" y="-32" width="100%" height="100%" rx="6" fill="#060b1f"/>|' dist/snake.svg
+          grep -q 'prefers-reduced-motion' dist/snake.svg
+
+      - name: Save the stats cards
+        env:
+          API: https://stats-readme-flax.vercel.app/api
+          THEME: bg_color=060B1F&title_color=F7B60E&text_color=BCD0FF&icon_color=5C8BFF&border_color=0E4FF7
+        run: |
+          curl -fsS --retry 5 --retry-all-errors --max-time 60 -o dist/stats.svg "$API?username=$GITHUB_REPOSITORY_OWNER&show_icons=true&ring_color=0E4FF7&$THEME"
+          curl -fsS --retry 5 --retry-all-errors --max-time 60 -o dist/langs.svg "$API/top-langs/?username=$GITHUB_REPOSITORY_OWNER&langs_count=3&$THEME"
+          # The service can return an error as a normal image. Failing here keeps the last good version online.
+          grep -q 'Total Stars' dist/stats.svg
+          grep -q 'lang-name' dist/langs.svg
+
+      - name: Publish to the output branch
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          cd dist
+          git init -q -b output
+          git add .
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -qm 'Update profile assets'
+          git push -qf "https://x-access-token:$GITHUB_TOKEN@github.com/$GITHUB_REPOSITORY" output
